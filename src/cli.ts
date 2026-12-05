@@ -14,10 +14,14 @@ import { applyMask, emitPgm, importPgm } from './review/pgm.js';
 import { errorZones } from './review/residual.js';
 import { compare } from './review/quality.js';
 import { distribute,readShots } from './review/contact.js';
+import { parseMixInput, resolveMix, suggestMix } from './mixed/spec.js';
+import { encodeMixed } from './mixed/schedule.js';
+import { seamReport } from './mixed/report.js';
+import { segmentIndex } from './mixed/locate.js';
 
 const maxJson=40*1024*1024;
 const commands={
-  pack:'--image FILE --out FILE [--levels N --block N --budget BYTES]',
+  pack:'--image FILE --out FILE [--levels N --block N --budget BYTES | --mix FILE]',
   decode:'--archive FILE [--packets N --out FILE]',
   inspect:'--archive FILE [--rect X,Y,W,H]',
   preview:'--archive FILE --rect X,Y,W,H [--packets N --out FILE]',
@@ -38,6 +42,9 @@ const commands={
   residual:'--image FILE --archive FILE [--threshold N --minimum N --limit N --diagonal 0|1]',
   atlas:'--image FILE --archive FILE --out FILE --mask FILE [--edge N]',
   coverage:'--archive FILE',
+  'mix-plan':'--image FILE [--mix FILE]',
+  seam:'--image FILE --archive FILE [--packets N]',
+  segments:'--archive FILE [--zone ID]',
 };
 
 class Args {
@@ -152,14 +159,56 @@ export function run(raw:string[]):unknown {
       return {usage:'canopy-wave <command> [--option value]',commands:Object.keys(commands),arguments:commands};
     case 'pack': {
       const image=raster(args);
-      const configuration=profile(args);
       const out=args.take('--out');
       const budget=args.number('--budget');
+      const mixPath=args.take('--mix','');
+      if(mixPath) {
+        args.done();
+        const input=parseMixInput(json(mixPath),image);
+        const descriptor=resolveMix(image,input);
+        const result=encodeMixed(image,descriptor,budget);
+        atomic(out,result.bytes);
+        return {output:out,mode:'mixed',bytes:result.bytes.length,packets:result.packetCount,
+          headerBytes:result.headerBytes,untouchedBlocks:result.untouched,lossless:result.full,
+          seamBlocks:result.seamBlocks,
+          zones:descriptor.zones.map(zone=>({id:zone.id,rect:{x:zone.x,y:zone.y,width:zone.width,height:zone.height},
+            direction:zone.direction,requestedDirection:zone.requestedDirection,levels:zone.levels,block:zone.block,
+            source:zone.source,evidence:{orientation:zone.evidence.orientation,confidence:Number(zone.evidence.confidence.toFixed(3)),
+              rms:Number(zone.evidence.rms.toFixed(2)),observed:zone.evidence.observed,
+              recommendedLevels:zone.evidence.recommendedLevels,recommendedBlock:zone.evidence.recommendedBlock}})),
+          seams:result.seams.map(seam=>({id:seam.id,axis:seam.axis,at:seam.at,start:seam.start,end:seam.end,
+            zones:[seam.zoneA,seam.zoneB],differentLayout:seam.differentLayout,
+            segments:seam.segments.map(segment=>({start:segment.start,end:segment.end,region:segment.regionId,weight:segment.weight}))}))};
+      }
+      const configuration=profile(args);
       args.done();
       const result=encode(image,configuration,budget);
       atomic(out,result.bytes);
-      return {output:out,bytes:result.bytes.length,packets:result.packetCount,
+      return {output:out,mode:'fixed',bytes:result.bytes.length,packets:result.packetCount,
         headerBytes:result.headerBytes,untouchedBlocks:result.untouched,lossless:result.full};
+    }
+    case 'mix-plan': {
+      const image=raster(args);
+      const mixPath=args.take('--mix','');
+      args.done();
+      const input=mixPath?parseMixInput(json(mixPath),image):suggestMix(image);
+      const descriptor=resolveMix(image,input);
+      return {mode:'mixed-plan',budgetNote:'使用 pack --mix 配合 --budget 编码',descriptor};
+    }
+    case 'seam': {
+      const image=raster(args);
+      const data=archive(args);
+      const count=args.number('--packets');
+      args.done();
+      return seamReport(image,data,count);
+    }
+    case 'segments': {
+      const data=archive(args);
+      const zone=args.take('--zone','');
+      args.done();
+      const index=segmentIndex(data);
+      const segments=zone?index.segments.filter(segment=>segment.zoneId===zone):index.segments;
+      return {prefixBytes:index.prefixBytes,totalBytes:index.totalBytes,count:segments.length,segments};
     }
     case 'decode': {
       const data=archive(args);

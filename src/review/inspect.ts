@@ -5,6 +5,7 @@ import { cursors, partition, regionEnergy, summarize } from '../transform/blocks
 import { layerOffsets, unpack, type Profile } from '../codec/archive.js';
 import { fromArchive, readCoefficients } from '../codec/decode.js';
 import { compare } from './quality.js';
+import { inspectMixed } from '../mixed/inspect.js';
 
 export function spectrum(raster:Raster,profile:Profile) {
   const plan=layout(raster.width,raster.height,profile.levels);
@@ -26,6 +27,9 @@ export function spectrum(raster:Raster,profile:Profile) {
 
 export function inspect(bytes:Uint8Array,area?:Rect) {
   const archive=unpack(bytes);
+  if(archive.header.mix) {
+    return inspectMixed(bytes,area);
+  }
   const {plan,blocks,state}=readCoefficients(archive);
   const areaBox=area ? rect(area,plan.width,plan.height) : undefined;
   const bands=plan.bands.map(band=>{

@@ -6,6 +6,7 @@ import { fillValues } from '../raster.js';
 import { Bytes } from './bits.js';
 import { maxArchiveBytes, maxPackets, prefix, readProfile, wire, type Profile } from './archive.js';
 import { encodePlane, maxPlane } from './planes.js';
+import { PriorityQueue } from './queue.js';
 
 interface Pending {
   block:Block;
@@ -23,51 +24,6 @@ export interface PacketReceipt {
   end:number;
   bytes:number;
   gain:number;
-}
-
-class Queue {
-  private items:Pending[]=[];
-  private prior(a:Pending,b:Pending):boolean {
-    return a.rank>b.rank || (a.rank===b.rank &&
-      (a.plane>b.plane || (a.plane===b.plane && a.block.id<b.block.id)));
-  }
-
-  add(item:Pending):void {
-    let index=this.items.length;
-    this.items.push(item);
-    while(index>0) {
-      const parent=(index-1)>>1;
-      if(!this.prior(item,this.items[parent])) {
-        break;
-      }
-      this.items[index]=this.items[parent];
-      index=parent;
-    }
-    this.items[index]=item;
-  }
-
-  next():Pending|undefined {
-    if(!this.items.length) {
-      return undefined;
-    }
-    const first=this.items[0];
-    const last=this.items.pop()!;
-    if(this.items.length) {
-      let index=0;
-      while(2*index+1<this.items.length) {
-        const left=2*index+1;
-        const right=left+1;
-        const winner=right<this.items.length && this.prior(this.items[right],this.items[left])?right:left;
-        if(!this.prior(this.items[winner],last)) {
-          break;
-        }
-        this.items[index]=this.items[winner];
-        index=winner;
-      }
-      this.items[index]=last;
-    }
-    return first;
-  }
 }
 
 function makePending(block:Block,guide:BlockSummary,values:Int32Array,plane:number):Pending {
@@ -111,7 +67,7 @@ export function encode(raster:Raster,configuration:Profile,budget=maxArchiveByte
   const blocks=partition(plan,profile.block);
   const writer=new Bytes();
   writer.append(begin);
-  const queue=new Queue();
+  const queue=new PriorityQueue<Pending>();
   let nonzero=0;
   for(const block of blocks) {
     const item=startup(block,values,raster);

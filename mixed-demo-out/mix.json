@@ -1,0 +1,51 @@
+{
+  "base": {
+    "levels": 4,
+    "block": 16
+  },
+  "zones": [
+    {
+      "id": "sky",
+      "x": 0,
+      "y": 0,
+      "width": 97,
+      "height": 20,
+      "direction": "uniform",
+      "levels": 2,
+      "block": 32
+    },
+    {
+      "id": "bark-left",
+      "x": 0,
+      "y": 20,
+      "width": 48,
+      "height": 41,
+      "direction": "horizontal",
+      "levels": 4,
+      "block": 10
+    },
+    {
+      "id": "bark-right",
+      "x": 48,
+      "y": 20,
+      "width": 49,
+      "height": 41,
+      "direction": "diagonal",
+      "levels": 4,
+      "block": 10
+    }
+  ],
+  "protect": [
+    {
+      "region": "branch-h",
+      "source": "region",
+      "minLevels": 3
+    },
+    {
+      "region": "branch-v",
+      "source": "region",
+      "minLevels": 5,
+      "maxBlock": 10
+    }
+  ]
+}

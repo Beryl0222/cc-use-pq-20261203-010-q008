@@ -2,6 +2,7 @@
 import { ByteReader, Bytes, crc32 } from './bits.js';
 import { dimensions, guard, imageMask, integer, maskGrid, object, parseRegions, type Priority, type Raster } from '../raster.js';
 import { maxPlane } from './planes.js';
+import { parseMixDescriptor, type MixDescriptor } from '../mixed/spec.js';
 
 export interface Profile {
   levels:number;
@@ -13,6 +14,8 @@ export interface Header extends Profile {
   height:number;
   depth:number;
   regions:Priority[];
+  /** Present only for archives that use per-zone mixed layouts. */
+  mix?:MixDescriptor;
 }
 
 export interface Packet {
@@ -33,7 +36,7 @@ const magic=Uint8Array.of(67,87,86,49);
 const encoder=new TextEncoder();
 const decoder=new TextDecoder('utf-8',{fatal:true});
 export const maxArchiveBytes=64*1024*1024;
-const maxHeaderBytes=8192;
+const maxHeaderBytes=32768;
 const largestBlock=200_000;
 export const maxPackets=1_000_000;
 
@@ -52,12 +55,12 @@ function readHeader(raw:Uint8Array):Header {
   const row=object(value,'封装头');
   const size=dimensions(row.width,row.height,row.depth);
   const profile=readProfile(row);
-  return {...size,...profile,regions:parseRegions(row.regions,size.width,size.height)};
+  const regions=parseRegions(row.regions,size.width,size.height);
+  const mix=row.mix===undefined ? undefined : parseMixDescriptor(row.mix,size.width,size.height);
+  return {...size,...profile,regions,mix};
 }
 
-export function prefix(raster:Raster,settings:Profile):Uint8Array {
-  const {width,height,depth,regions}=raster;
-  const fields:Header={width,height,depth,...settings,regions};
+function encodePrefix(raster:Raster,fields:Header):Uint8Array {
   const header=encoder.encode(JSON.stringify(fields));
   const mask=imageMask(raster);
   const body=new Bytes();
@@ -71,6 +74,18 @@ export function prefix(raster:Raster,settings:Profile):Uint8Array {
   blob.append(allBody);
   blob.u32(crc32(allBody));
   return blob.join();
+}
+
+export function prefix(raster:Raster,settings:Profile):Uint8Array {
+  const {width,height,depth,regions}=raster;
+  const fields:Header={width,height,depth,...settings,regions};
+  return encodePrefix(raster,fields);
+}
+
+export function prefixMixed(raster:Raster,mix:MixDescriptor):Uint8Array {
+  const {width,height,depth,regions}=raster;
+  const fields:Header={width,height,depth,levels:mix.base.levels,block:mix.base.block,regions,mix};
+  return encodePrefix(raster,fields);
 }
 
 function readPrefix(source:ByteReader):{header:Header;mask:Uint8Array;used:number} {
